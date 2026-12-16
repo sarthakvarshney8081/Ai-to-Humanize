@@ -1,4 +1,9 @@
-"""Deterministic, rule-based AI-to-Human text transformation engine."""
+"""Deterministic, rule-based AI-to-Human text transformation engine.
+
+Designed to disrupt AI n-gram predictability (perplexity) and uniform sentence
+rhythm (burstiness) via phrase rewriting, high-coverage lexical substitution,
+clause restructuring, and register-aware contractions.
+"""
 
 from __future__ import annotations
 
@@ -25,24 +30,24 @@ PROTECTED_SPAN_RE = re.compile(
     r"(```[\s\S]*?```|`[^`\n]+`|\$\$[\s\S]*?\$\$|\$[^$\n]+\$|https?://\S+|\\cite\{[^}]+\}|\[[0-9,\s-]+\])"
 )
 
-# Common AI-generated clichés, transitions, and stiff multi-word phrases
+# Multi-word AI clichés, transitions, and predictable collocations
 PHRASE_REPLACEMENTS: List[Tuple[str, List[str]]] = [
     (r"\bin today's fast-paced world\b", ["today", "these days", "in modern life"]),
     (r"\bin today's digital age\b", ["today", "in the digital era", "nowadays"]),
-    (r"\bit is important to note that\b", ["notably,", "keep in mind that", "worth noting:"]),
-    (r"\bit is worth noting that\b", ["notably,", "interestingly,", "one detail to note is that"]),
+    (r"\bit is important to note that\b", ["notably,", "keep in mind that", "one thing to note:"]),
+    (r"\bit is worth noting that\b", ["notably,", "interestingly,", "worth pointing out:"]),
     (r"\bit goes without saying that\b", ["clearly,", "of course,"]),
     (r"\bdelve into\b", ["explore", "dig into", "examine", "look closely at"]),
     (r"\bdelves into\b", ["explores", "digs into", "examines", "looks closely at"]),
     (r"\bdelving into\b", ["exploring", "digging into", "examining"]),
     (r"\bnavigating the complexities of\b", ["handling", "dealing with", "working through"]),
-    (r"\ba testament to\b", ["proof of", "a sign of", "evidence of"]),
+    (r"\ba testament to\b", ["proof of", "a clear sign of", "evidence of"]),
     (r"\ba tapestry of\b", ["a mix of", "a blend of", "a range of"]),
     (r"\brich tapestry\b", ["diverse mix", "wide blend"]),
     (r"\bpivotal role\b", ["key role", "central part", "major role"]),
     (r"\bplays a crucial role\b", ["matters a lot", "is central", "is essential"]),
     (r"\bplay a crucial role\b", ["matter a lot", "are central", "are essential"]),
-    (r"\bunderscores the importance of\b", ["highlights why", "shows how important it is to focus on"]),
+    (r"\bunderscores the importance of\b", ["highlights why", "shows how much it matters to focus on"]),
     (r"\bunderscore the importance of\b", ["highlight why", "show how important"]),
     (r"\bfoster a sense of\b", ["build", "encourage", "create"]),
     (r"\bfostering\b", ["building", "encouraging", "supporting"]),
@@ -55,15 +60,15 @@ PHRASE_REPLACEMENTS: List[Tuple[str, List[str]]] = [
     (r"\bin conclusion,\b", ["To wrap up,", "Ultimately,", "In short,"]),
     (r"\bto summarize,\b", ["In short,", "Briefly,", "Overall,"]),
     (r"\bfurthermore,\b", ["Also,", "Beyond that,", "On top of that,"]),
-    (r"\bmoreover,\b", ["Besides,", "What's more,", "In addition,"]),
+    (r"\bmoreover,\b", ["Besides,", "What's more,", "Plus,"]),
     (r"\badditionally,\b", ["Also,", "Plus,", "Along with that,"]),
     (r"\bconsequently,\b", ["As a result,", "So,", "Because of that,"]),
     (r"\bnevertheless,\b", ["Still,", "Even so,", "Yet,"]),
     (r"\bnonetheless,\b", ["Still,", "Even so,", "All the same,"]),
-    (r"\bhowever,\b", ["That said,", "Still,", "Even so,", "Yet,"]),
+    (r"\bhowever,\b", ["That said,", "Still,", "Even so,", "Here is the catch:"]),
     (r"\btherefore,\b", ["So,", "For that reason,", "As a result,"]),
     (r"\bin addition,\b", ["Also,", "On top of that,", "Plus,"]),
-    (r"\bfor example,\b", ["For instance,", "Say,", "As an example,"]),
+    (r"\bfor example,\b", ["For instance,", "Say,", "Take this example:"]),
     (r"\bon the other hand,\b", ["Then again,", "Conversely,", "By contrast,"]),
     (r"\bat the end of the day,\b", ["Ultimately,", "In practice,"]),
     (r"\bin light of this,\b", ["Given this,", "Because of this,"]),
@@ -71,30 +76,45 @@ PHRASE_REPLACEMENTS: List[Tuple[str, List[str]]] = [
     (r"\bgame-changer\b", ["major breakthrough", "turning point"]),
     (r"\bgroundbreaking\b", ["original", "pioneering", "new"]),
     (r"\bunlock the potential of\b", ["get more out of", "make full use of"]),
-    # Common article & technical prose phrases
+    # Common AI structural & prose collocations
     (r"\bis changing the way\b", ["is reshaping how", "is transforming how", "is shifting how"]),
     (r"\bare changing the way\b", ["are reshaping how", "are transforming how"]),
-    (r"\bcome into the picture\b", ["step in", "make a difference", "fit in"]),
-    (r"\bcomes into the picture\b", ["steps in", "makes a difference", "fits in"]),
-    (r"\bthis is where\b", ["that's where", "here is where"]),
-    (r"\bwhat happens if\b", ["what if"]),
-    (r"\binstead of relying only on\b", ["rather than depending solely on", "instead of sticking only to"]),
+    (r"\bcome into the picture\b", ["step in", "make a difference", "enter the mix"]),
+    (r"\bcomes into the picture\b", ["steps in", "makes a difference", "enters the mix"]),
+    (r"\bthis is where\b", ["that is where", "here is where", "that's the exact spot where"]),
+    (r"\bwhat happens if\b", ["what if", "suppose"]),
+    (r"\binstead of relying only on\b", ["rather than depending solely on", "instead of sticking just to"]),
     (r"\brelying on\b", ["depending on", "counting on", "leaning on"]),
-    (r"\bin order to\b", ["to", "so as to"]),
+    (r"\bcan now\b", ["are now able to", "now"]),
+    (r"\bin order to\b", ["to", "so you can"]),
     (r"\bsuch as\b", ["like", "including"]),
     (r"\bas well as\b", ["along with", "and"]),
     (r"\bdue to the fact that\b", ["because", "since"]),
-    (r"\ba wide range of\b", ["many kinds of", "a broad set of", "various"]),
+    (r"\ba wide range of\b", ["all kinds of", "a broad set of", "many"]),
+    (r"\ba wide variety of\b", ["all sorts of", "many different"]),
     (r"\ba variety of\b", ["several", "different", "multiple"]),
+    (r"\ba large number of\b", ["many", "plenty of", "lots of"]),
+    (r"\bthe vast majority of\b", ["most", "nearly all"]),
     (r"\bfor the purpose of\b", ["for", "to"]),
     (r"\bin the event that\b", ["if", "whenever"]),
     (r"\bwith respect to\b", ["regarding", "about", "for"]),
-    (r"\bin terms of\b", ["regarding", "when it comes to", "for"]),
+    (r"\bin terms of\b", ["when it comes to", "regarding", "for"]),
     (r"\bprior to\b", ["before"]),
     (r"\bsubsequent to\b", ["after"]),
+    (r"\bwithout having\b", ["with no"]),
+    (r"\bhas the ability to\b", ["can"]),
+    (r"\bhave the ability to\b", ["can"]),
+    (r"\bis able to\b", ["can"]),
+    (r"\bare able to\b", ["can"]),
+    (r"\bplay a key role in\b", ["shape", "drive"]),
+    (r"\bplays a key role in\b", ["shapes", "drives"]),
+    (r"\bas a result of\b", ["from", "because of"]),
+    (r"\bin the context of\b", ["within", "inside", "around"]),
+    (r"\bmake sure\b", ["be sure", "verify", "check"]),
+    (r"\bmakes sure\b", ["verifies", "checks"]),
 ]
 
-# Shared base vocabulary across registers (high-frequency article words)
+# High-coverage base vocabulary across registers
 BASE_SYNONYMS: Dict[str, List[str]] = {
     # Verbs
     "utilize": ["use", "employ", "apply"],
@@ -146,14 +166,61 @@ BASE_SYNONYMS: Dict[str, List[str]] = {
     "ensures": ["makes sure", "guarantees", "verifies"],
     "allow": ["let", "enable", "permit"],
     "allows": ["lets", "enables", "permits"],
+    "allowing": ["letting", "enabling"],
     "enable": ["allow", "help", "let"],
     "enables": ["allows", "helps", "lets"],
+    "enabling": ["allowing", "helping"],
     "reduce": ["cut", "lower", "trim"],
     "reduces": ["cuts", "lowers", "trims"],
     "improve": ["boost", "refine", "upgrade"],
     "improves": ["boosts", "refines", "upgrades"],
     "contain": ["hold", "include", "house"],
     "contains": ["holds", "includes", "houses"],
+    "create": ["build", "make", "form"],
+    "creates": ["builds", "makes", "forms"],
+    "created": ["built", "made", "formed"],
+    "generate": ["produce", "create", "make"],
+    "generates": ["produces", "creates", "makes"],
+    "prevent": ["stop", "block", "avoid"],
+    "prevents": ["stops", "blocks", "avoids"],
+    "protect": ["guard", "shield", "defend"],
+    "protects": ["guards", "shields", "defends"],
+    "detect": ["spot", "catch", "find"],
+    "detects": ["spots", "catches", "finds"],
+    "identify": ["spot", "find", "pinpoint"],
+    "identifies": ["spots", "finds", "pinpoints"],
+    "analyze": ["examine", "study", "inspect"],
+    "analyzes": ["examines", "studies", "inspects"],
+    "evaluate": ["assess", "test", "judge"],
+    "evaluates": ["assesses", "tests", "judges"],
+    "manage": ["handle", "run", "control"],
+    "manages": ["handles", "runs", "controls"],
+    "handle": ["manage", "process", "deal with"],
+    "handles": ["manages", "processes", "deals with"],
+    "include": ["cover", "contain", "feature"],
+    "includes": ["covers", "contains", "features"],
+    "involve": ["require", "entail", "cover"],
+    "involves": ["requires", "entails", "covers"],
+    "remain": ["stay", "keep"],
+    "remains": ["stays", "keeps"],
+    "become": ["turn into", "grow into"],
+    "becomes": ["turns into", "grows into"],
+    "give": ["hand", "offer", "grant"],
+    "gives": ["hands", "offers", "grants"],
+    "giving": ["handing", "granting", "offering"],
+    "help": ["aid", "assist", "support"],
+    "helps": ["aids", "assists", "supports"],
+    "helping": ["aiding", "assisting", "supporting"],
+    "build": ["create", "craft", "assemble"],
+    "builds": ["creates", "crafts", "assembles"],
+    "write": ["draft", "author", "compose"],
+    "writes": ["drafts", "authors", "composes"],
+    "fix": ["repair", "resolve", "patch"],
+    "fixes": ["repairs", "resolves", "patches"],
+    "run": ["execute", "launch", "operate"],
+    "runs": ["executes", "launches", "operates"],
+    "uses": ["employs", "relies on", "runs on"],
+    "using": ["employing", "applying", "running"],
     # Adjectives & Adverbs
     "significant": ["major", "notable", "substantial", "real"],
     "significantly": ["notably", "sharply", "greatly", "clearly"],
@@ -179,12 +246,27 @@ BASE_SYNONYMS: Dict[str, List[str]] = {
     "efficient": ["fast", "streamlined", "lean"],
     "efficiently": ["smoothly", "quickly", "cleanly"],
     "essential": ["vital", "crucial", "core"],
+    "critical": ["vital", "key", "crucial"],
     "complex": ["intricate", "involved", "layered"],
     "potential": ["possible", "likely", "emerging"],
     "typically": ["usually", "often", "normally"],
     "currently": ["now", "at present", "right now"],
     "specifically": ["in particular", "especially", "precisely"],
     "directly": ["straight", "immediately", "firsthand"],
+    "different": ["distinct", "varied", "other"],
+    "various": ["several", "diverse", "assorted"],
+    "multiple": ["several", "many", "various"],
+    "common": ["frequent", "familiar", "everyday"],
+    "modern": ["current", "today's", "contemporary"],
+    "powerful": ["capable", "strong", "robust"],
+    "flexible": ["adaptable", "versatile", "nimble"],
+    "simple": ["straightforward", "plain", "easy"],
+    "properly": ["correctly", "right", "cleanly"],
+    "completely": ["fully", "entirely", "totally"],
+    "usually": ["often", "normally", "generally"],
+    "automatically": ["on its own", "by default", "seamlessly"],
+    "essentially": ["basically", "at its core", "mostly"],
+    "ultimately": ["in the end", "eventually", "finally"],
     # Nouns & Connectors
     "applications": ["apps", "software", "programs"],
     "application": ["app", "program", "tool"],
@@ -203,11 +285,17 @@ BASE_SYNONYMS: Dict[str, List[str]] = {
     "methodology": ["method", "approach", "technique"],
     "endeavor": ["attempt", "effort", "try"],
     "individuals": ["people", "users", "folks"],
+    "capabilities": ["features", "powers", "skills"],
+    "solutions": ["answers", "fixes", "options"],
+    "solution": ["answer", "fix", "option"],
+    "challenges": ["hurdles", "problems", "issues"],
+    "challenge": ["hurdle", "problem", "issue"],
+    "benefits": ["upsides", "gains", "perks"],
+    "advantages": ["strengths", "pros", "edges"],
     "thereby": ["thus", "so"],
     "wherein": ["where"],
 }
 
-# Register-specific overrides on top of BASE_SYNONYMS
 REGISTER_OVERRIDES: Dict[str, Dict[str, List[str]]] = {
     "academic": {
         "applications": ["software systems", "applications"],
@@ -252,12 +340,16 @@ CONTRACTIONS: List[Tuple[str, str]] = [
     (r"\bare not\b", "aren't"),
     (r"\bwas not\b", "wasn't"),
     (r"\bwere not\b", "weren't"),
+    (r"\bhave not\b", "haven't"),
+    (r"\bhas not\b", "hasn't"),
     (r"\bit is\b", "it's"),
     (r"\bthat is\b", "that's"),
     (r"\bthere is\b", "there's"),
     (r"\bthey are\b", "they're"),
     (r"\bwe are\b", "we're"),
     (r"\byou are\b", "you're"),
+    (r"\bwe have\b", "we've"),
+    (r"\bthey have\b", "they've"),
 ]
 
 
@@ -284,7 +376,6 @@ def _build_vocab(register: str) -> Dict[str, List[str]]:
 
 
 def _deterministic_pick(options: List[str], seed_text: str) -> str:
-    """Pick an option deterministically based on token context hash."""
     if len(options) == 1:
         return options[0]
     digest = hashlib.sha256(seed_text.encode("utf-8")).digest()
@@ -293,7 +384,6 @@ def _deterministic_pick(options: List[str], seed_text: str) -> str:
 
 
 def _match_case(source: str, target: str) -> str:
-    """Apply the capitalization pattern of `source` onto `target`."""
     if not source:
         return target
     if source.isupper() and len(source) > 1:
@@ -304,7 +394,6 @@ def _match_case(source: str, target: str) -> str:
 
 
 def _sentence_burstiness(text: str) -> float:
-    """Compute standard deviation of sentence word counts (higher = more human rhythm)."""
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text.strip()) if s.strip()]
     if len(sentences) < 2:
         return 0.0
@@ -315,7 +404,6 @@ def _sentence_burstiness(text: str) -> float:
 
 
 def _strip_watermarks(text: str) -> Tuple[str, int]:
-    """Remove invisible zero-width characters and normalize AI typographic markers."""
     removed = len(ZERO_WIDTH_RE.findall(text))
     cleaned = ZERO_WIDTH_RE.sub("", text)
     nb_count = cleaned.count("\u00a0")
@@ -326,11 +414,12 @@ def _strip_watermarks(text: str) -> Tuple[str, int]:
 
 
 def _replace_phrases(text: str, intensity: int) -> Tuple[str, int]:
-    """Replace overused AI phrases and stiff transitions with natural alternatives."""
     if intensity <= 0:
         return text, 0
     count = 0
     out = text
+    # Boost effective hit rate for phrases since they are high-value AI markers
+    eff_intensity = min(100, int(intensity * 1.15))
     for pattern, choices in PHRASE_REPLACEMENTS:
         regex = re.compile(pattern, re.IGNORECASE)
 
@@ -340,7 +429,7 @@ def _replace_phrases(text: str, intensity: int) -> Tuple[str, int]:
                 hashlib.md5(f"{match.group(0)}:{match.start()}".encode()).digest()[:2],
                 "big",
             ) % 100
-            if h >= intensity:
+            if h >= eff_intensity:
                 return match.group(0)
             count += 1
             chosen = _deterministic_pick(choices, f"{match.group(0)}:{match.start()}")
@@ -356,11 +445,11 @@ def _swap_synonyms(
     intensity: int,
     word_count_parity: bool,
 ) -> Tuple[str, int]:
-    """Swap stiff vocabulary with register-appropriate synonyms."""
     if intensity <= 0:
         return text, 0
     vocab = _build_vocab(register)
     swaps = 0
+    eff_intensity = min(100, int(intensity * 1.1))
 
     def _word_repl(match: re.Match) -> str:
         nonlocal swaps
@@ -377,7 +466,7 @@ def _swap_synonyms(
             hashlib.md5(f"{lower}:{match.start()}".encode()).digest()[:2],
             "big",
         ) % 100
-        if h >= intensity:
+        if h >= eff_intensity:
             return word
         swaps += 1
         chosen = _deterministic_pick(candidates, f"{lower}:{match.start()}")
@@ -388,11 +477,11 @@ def _swap_synonyms(
 
 
 def _vary_rhythm(text: str, register: str, intensity: int) -> Tuple[str, int]:
-    """Increase sentence-length burstiness and apply register-appropriate contractions."""
+    """Break uniform AI sentence cadence and apply natural contractions & clause splits."""
     restructured = 0
     out = text
 
-    # Normalize excessive AI em-dashes (" — " -> ", " or " - ")
+    # 1. Normalize excessive AI em-dashes
     em_dash_re = re.compile(r"\s*—\s*")
     if em_dash_re.search(out):
         def _dash_repl(m: re.Match) -> str:
@@ -401,7 +490,7 @@ def _vary_rhythm(text: str, register: str, intensity: int) -> Tuple[str, int]:
             return _deterministic_pick([", ", " - "], str(m.start()))
         out = em_dash_re.sub(_dash_repl, out)
 
-    # Split semicolon-joined clauses when intensity >= 40
+    # 2. Split semicolon-joined clauses
     if intensity >= 40:
         semi_re = re.compile(r";\s+(?=[a-z])")
         parts = semi_re.split(out)
@@ -412,8 +501,34 @@ def _vary_rhythm(text: str, register: str, intensity: int) -> Tuple[str, int]:
                 rebuilt.append(p[0].upper() + p[1:] if p else p)
             out = ". ".join(rebuilt)
 
-    # Apply natural contractions for editorial and casual registers
-    if register in {"editorial", "casual"} and intensity >= 30:
+    # 3. Break predictable ", which <verb>" or " so that " or " while " long clauses into shorter sentences
+    if intensity >= 55:
+        which_re = re.compile(r"([^.!?\n]{35,}),\s+which\s+([a-z])")
+        def _which_repl(m: re.Match) -> str:
+            nonlocal restructured
+            restructured += 1
+            return f"{m.group(1)}. That {m.group(2)}"
+        out = which_re.sub(_which_repl, out)
+
+        so_that_re = re.compile(r"([^.!?\n]{35,})\s+so that\s+([a-z])")
+        def _so_repl(m: re.Match) -> str:
+            nonlocal restructured
+            restructured += 1
+            return f"{m.group(1)}. That way, {m.group(2)}"
+        out = so_that_re.sub(_so_repl, out)
+
+    # 4. Break long "Instead of <X>, <Subject> <Rest>." -> "<Subject> <Rest> rather than <X>."
+    if intensity >= 65:
+        instead_re = re.compile(r"\bInstead of ([^,\n]{15,75}),\s+([A-Z][a-z]+)\s+([^.!?\n]{15,90})\.")
+        def _instead_repl(m: re.Match) -> str:
+            nonlocal restructured
+            restructured += 1
+            x = m.group(1)[0].lower() + m.group(1)[1:]
+            return f"{m.group(2)} {m.group(3)} rather than {x}."
+        out = instead_re.sub(_instead_repl, out)
+
+    # 5. Apply natural contractions
+    if (register in {"editorial", "business", "casual"} and intensity >= 30) or intensity >= 85:
         for pat, repl in CONTRACTIONS:
             regex = re.compile(pat, re.IGNORECASE)
             def _c_repl(m: re.Match) -> str:
@@ -425,6 +540,21 @@ def _vary_rhythm(text: str, register: str, intensity: int) -> Tuple[str, int]:
     return out, restructured
 
 
+def _fix_articles(text: str) -> str:
+    """Ensure a/an agreement after synonym substitution."""
+    out = re.sub(
+        r"\b(a)\s+([aeiouAEIOU][a-zA-Z]*)\b",
+        lambda m: ("An" if m.group(1) == "A" else "an") + " " + m.group(2),
+        text,
+    )
+    out = re.sub(
+        r"\b(an)\s+([bcdfghjklmnpqrstvwxyzBCDFGHJKLMNPQRSTVWXYZ][a-zA-Z]*)\b",
+        lambda m: ("A" if m.group(1) == "An" else "a") + " " + m.group(2),
+        out,
+    )
+    return out
+
+
 def _transform_plain_segment(
     segment: str,
     register: str,
@@ -434,7 +564,6 @@ def _transform_plain_segment(
     vary_rhythm: bool,
     word_count_parity: bool,
 ) -> Tuple[str, int, int, int, int]:
-    """Transform a non-code, non-math text segment."""
     wm = cliches = syns = rhythm = 0
     out = segment
 
@@ -449,10 +578,7 @@ def _transform_plain_segment(
     if vary_rhythm and not word_count_parity:
         out, rhythm = _vary_rhythm(out, register, intensity)
 
-    # Fix a/an indefinite articles after synonym swaps (e.g. "an serious" -> "a serious")
-    out = re.sub(r"\b(a)\s+([aeiouAEIOU][a-zA-Z]*)\b", lambda m: ("An" if m.group(1).isupper() else "an") + " " + m.group(2), out)
-    out = re.sub(r"\b(an)\s+([bcdfghjklmnpqrstvwxyzBCDFGHJKLMNPQRSTVWXYZ][a-zA-Z]*)\b", lambda m: ("A" if m.group(1) == "An" else "a") + " " + m.group(2), out)
-
+    out = _fix_articles(out)
     return out, wm, cliches, syns, rhythm
 
 
@@ -532,14 +658,7 @@ def humanize_docx(
     t0 = time.perf_counter()
     doc = Document(io.BytesIO(file_bytes))
 
-    agg = {
-        "words_in": 0,
-        "words_out": 0,
-        "wm": 0,
-        "cliches": 0,
-        "syns": 0,
-        "rhythm": 0,
-    }
+    agg = {"words_in": 0, "words_out": 0, "wm": 0, "cliches": 0, "syns": 0, "rhythm": 0}
     all_before: List[str] = []
     all_after: List[str] = []
 
