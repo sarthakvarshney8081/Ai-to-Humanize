@@ -8,28 +8,16 @@ import math
 import re
 import time
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Tuple
 
 from docx import Document
 
 # Invisible zero-width and tracking Unicode characters often embedded by LLMs / watermarks
 ZERO_WIDTH_CHARS = {
-    "\u200b",  # Zero-width space
-    "\u200c",  # Zero-width non-joiner
-    "\u200d",  # Zero-width joiner
-    "\u200e",  # Left-to-right mark
-    "\u200f",  # Right-to-left mark
-    "\ufeff",  # BOM / zero-width no-break space
-    "\u2060",  # Word joiner
-    "\u00ad",  # Soft hyphen
-    "\u034f",  # Combining grapheme joiner
-    "\u180e",  # Mongolian vowel separator
-    "\u2061",  # Function application
-    "\u2062",  # Invisible times
-    "\u2063",  # Invisible separator
-    "\u2064",  # Invisible plus
+    "\u200b", "\u200c", "\u200d", "\u200e", "\u200f",
+    "\ufeff", "\u2060", "\u00ad", "\u034f", "\u180e",
+    "\u2061", "\u2062", "\u2063", "\u2064",
 }
-
 ZERO_WIDTH_RE = re.compile("[" + "".join(re.escape(c) for c in ZERO_WIDTH_CHARS) + "]")
 
 # Protected spans: fenced code, inline code, LaTeX display/inline math, URLs, citations
@@ -37,8 +25,8 @@ PROTECTED_SPAN_RE = re.compile(
     r"(```[\s\S]*?```|`[^`\n]+`|\$\$[\s\S]*?\$\$|\$[^$\n]+\$|https?://\S+|\\cite\{[^}]+\}|\[[0-9,\s-]+\])"
 )
 
-# Common AI-generated clichés & stiff transitions -> natural alternatives
-AI_CLICHES: List[Tuple[str, List[str]]] = [
+# Common AI-generated clichés, transitions, and stiff multi-word phrases
+PHRASE_REPLACEMENTS: List[Tuple[str, List[str]]] = [
     (r"\bin today's fast-paced world\b", ["today", "these days", "in modern life"]),
     (r"\bin today's digital age\b", ["today", "in the digital era", "nowadays"]),
     (r"\bit is important to note that\b", ["notably,", "keep in mind that", "worth noting:"]),
@@ -72,128 +60,179 @@ AI_CLICHES: List[Tuple[str, List[str]]] = [
     (r"\bconsequently,\b", ["As a result,", "So,", "Because of that,"]),
     (r"\bnevertheless,\b", ["Still,", "Even so,", "Yet,"]),
     (r"\bnonetheless,\b", ["Still,", "Even so,", "All the same,"]),
-    (r"\bnotwithstanding\b", ["despite", "even with"]),
+    (r"\bhowever,\b", ["That said,", "Still,", "Even so,", "Yet,"]),
+    (r"\btherefore,\b", ["So,", "For that reason,", "As a result,"]),
+    (r"\bin addition,\b", ["Also,", "On top of that,", "Plus,"]),
+    (r"\bfor example,\b", ["For instance,", "Say,", "As an example,"]),
+    (r"\bon the other hand,\b", ["Then again,", "Conversely,", "By contrast,"]),
+    (r"\bat the end of the day,\b", ["Ultimately,", "In practice,"]),
+    (r"\bin light of this,\b", ["Given this,", "Because of this,"]),
     (r"\bparadigm shift\b", ["major change", "big shift", "turning point"]),
     (r"\bgame-changer\b", ["major breakthrough", "turning point"]),
     (r"\bgroundbreaking\b", ["original", "pioneering", "new"]),
     (r"\bunlock the potential of\b", ["get more out of", "make full use of"]),
-    (r"\bat the end of the day,\b", ["ultimately,", "in practice,"]),
-    (r"\bin light of this,\b", ["given this,", "because of this,"]),
-    (r"\bon the other hand,\b", ["then again,", "conversely,", "by contrast,"]),
+    # Common article & technical prose phrases
+    (r"\bis changing the way\b", ["is reshaping how", "is transforming how", "is shifting how"]),
+    (r"\bare changing the way\b", ["are reshaping how", "are transforming how"]),
+    (r"\bcome into the picture\b", ["step in", "make a difference", "fit in"]),
+    (r"\bcomes into the picture\b", ["steps in", "makes a difference", "fits in"]),
+    (r"\bthis is where\b", ["that's where", "here is where"]),
+    (r"\bwhat happens if\b", ["what if"]),
+    (r"\binstead of relying only on\b", ["rather than depending solely on", "instead of sticking only to"]),
+    (r"\brelying on\b", ["depending on", "counting on", "leaning on"]),
+    (r"\bin order to\b", ["to", "so as to"]),
+    (r"\bsuch as\b", ["like", "including"]),
+    (r"\bas well as\b", ["along with", "and"]),
+    (r"\bdue to the fact that\b", ["because", "since"]),
+    (r"\ba wide range of\b", ["many kinds of", "a broad set of", "various"]),
+    (r"\ba variety of\b", ["several", "different", "multiple"]),
+    (r"\bfor the purpose of\b", ["for", "to"]),
+    (r"\bin the event that\b", ["if", "whenever"]),
+    (r"\bwith respect to\b", ["regarding", "about", "for"]),
+    (r"\bin terms of\b", ["regarding", "when it comes to", "for"]),
+    (r"\bprior to\b", ["before"]),
+    (r"\bsubsequent to\b", ["after"]),
 ]
 
-# Single-word 1-to-1 synonym pools (preserves exact word count in parity mode)
-SYNONYMS_BY_REGISTER: Dict[str, Dict[str, List[str]]] = {
+# Shared base vocabulary across registers (high-frequency article words)
+BASE_SYNONYMS: Dict[str, List[str]] = {
+    # Verbs
+    "utilize": ["use", "employ", "apply"],
+    "utilizes": ["uses", "employs", "applies"],
+    "utilized": ["used", "employed", "applied"],
+    "utilizing": ["using", "employing", "applying"],
+    "demonstrate": ["show", "indicate", "illustrate"],
+    "demonstrates": ["shows", "indicates", "illustrates"],
+    "demonstrated": ["showed", "indicated", "illustrated"],
+    "facilitate": ["enable", "support", "help"],
+    "facilitates": ["enables", "supports", "helps"],
+    "perform": ["carry out", "run", "handle", "execute"],
+    "performs": ["carries out", "runs", "handles", "executes"],
+    "performed": ["carried out", "ran", "handled", "executed"],
+    "provide": ["offer", "supply", "give", "deliver"],
+    "provides": ["offers", "supplies", "gives", "delivers"],
+    "provided": ["offered", "supplied", "gave", "delivered"],
+    "require": ["need", "demand", "call for"],
+    "requires": ["needs", "demands", "calls for"],
+    "required": ["needed", "demanded", "took"],
+    "establish": ["create", "set up", "form", "build"],
+    "establishes": ["creates", "sets up", "forms", "builds"],
+    "established": ["created", "set up", "formed", "built"],
+    "maintain": ["keep", "support", "manage"],
+    "maintains": ["keeps", "supports", "manages"],
+    "introduce": ["bring in", "create", "present"],
+    "introduces": ["brings in", "creates", "raises"],
+    "introduced": ["brought in", "created", "raised"],
+    "execute": ["run", "carry out", "launch"],
+    "executes": ["runs", "carries out", "launches"],
+    "executed": ["ran", "carried out", "launched"],
+    "modify": ["change", "alter", "adjust", "edit"],
+    "modifies": ["changes", "alters", "adjusts", "edits"],
+    "modified": ["changed", "altered", "adjusted", "edited"],
+    "access": ["reach", "enter", "read"],
+    "accesses": ["reaches", "reads", "opens"],
+    "mitigate": ["reduce", "lessen", "ease", "limit"],
+    "mitigates": ["reduces", "lessens", "eases", "limits"],
+    "augment": ["increase", "expand", "boost"],
+    "implement": ["apply", "adopt", "put in place"],
+    "implemented": ["applied", "adopted", "put in place"],
+    "obtain": ["get", "gain", "acquire"],
+    "acquire": ["gain", "get", "pick up"],
+    "commence": ["begin", "start"],
+    "commenced": ["began", "started"],
+    "ascertain": ["determine", "verify", "find"],
+    "elucidate": ["clarify", "explain"],
+    "ensure": ["make sure", "guarantee", "verify"],
+    "ensures": ["makes sure", "guarantees", "verifies"],
+    "allow": ["let", "enable", "permit"],
+    "allows": ["lets", "enables", "permits"],
+    "enable": ["allow", "help", "let"],
+    "enables": ["allows", "helps", "lets"],
+    "reduce": ["cut", "lower", "trim"],
+    "reduces": ["cuts", "lowers", "trims"],
+    "improve": ["boost", "refine", "upgrade"],
+    "improves": ["boosts", "refines", "upgrades"],
+    "contain": ["hold", "include", "house"],
+    "contains": ["holds", "includes", "houses"],
+    # Adjectives & Adverbs
+    "significant": ["major", "notable", "substantial", "real"],
+    "significantly": ["notably", "sharply", "greatly", "clearly"],
+    "important": ["key", "major", "critical", "serious"],
+    "unexpected": ["unplanned", "surprise", "unintended", "sudden"],
+    "sensitive": ["private", "confidential", "protected"],
+    "isolated": ["separate", "sandboxed", "contained"],
+    "traditional": ["conventional", "standard", "classic"],
+    "unrestricted": ["open", "unlimited", "full", "unchecked"],
+    "previously": ["before", "earlier", "formerly"],
+    "subsequently": ["later", "afterward", "then"],
+    "approximately": ["roughly", "about", "around", "nearly"],
+    "numerous": ["many", "several", "countless", "various"],
+    "paramount": ["essential", "vital", "primary"],
+    "comprehensive": ["thorough", "complete", "full"],
+    "predominantly": ["mainly", "largely", "mostly"],
+    "adequate": ["sufficient", "enough", "solid"],
+    "malicious": ["harmful", "hostile", "rogue"],
+    "lightweight": ["compact", "minimal", "slim"],
+    "stronger": ["tighter", "firmer", "tougher"],
+    "effective": ["reliable", "solid", "useful"],
+    "effectively": ["well", "reliably", "cleanly"],
+    "efficient": ["fast", "streamlined", "lean"],
+    "efficiently": ["smoothly", "quickly", "cleanly"],
+    "essential": ["vital", "crucial", "core"],
+    "complex": ["intricate", "involved", "layered"],
+    "potential": ["possible", "likely", "emerging"],
+    "typically": ["usually", "often", "normally"],
+    "currently": ["now", "at present", "right now"],
+    "specifically": ["in particular", "especially", "precisely"],
+    "directly": ["straight", "immediately", "firsthand"],
+    # Nouns & Connectors
+    "applications": ["apps", "software", "programs"],
+    "application": ["app", "program", "tool"],
+    "developers": ["engineers", "programmers", "builders"],
+    "developer": ["engineer", "programmer", "builder"],
+    "environments": ["setups", "workspaces", "sandboxes"],
+    "environment": ["setup", "workspace", "system"],
+    "tasks": ["jobs", "work", "operations"],
+    "task": ["job", "piece of work", "operation"],
+    "effort": ["work", "labor", "time"],
+    "concern": ["risk", "issue", "worry"],
+    "concerns": ["risks", "issues", "worries"],
+    "information": ["data", "details", "records"],
+    "instructions": ["commands", "directives", "prompts"],
+    "boundary": ["barrier", "wall", "line"],
+    "methodology": ["method", "approach", "technique"],
+    "endeavor": ["attempt", "effort", "try"],
+    "individuals": ["people", "users", "folks"],
+    "thereby": ["thus", "so"],
+    "wherein": ["where"],
+}
+
+# Register-specific overrides on top of BASE_SYNONYMS
+REGISTER_OVERRIDES: Dict[str, Dict[str, List[str]]] = {
     "academic": {
-        "utilize": ["use", "employ", "apply"],
-        "utilizes": ["uses", "employs", "applies"],
-        "utilized": ["used", "employed", "applied"],
-        "utilizing": ["using", "employing", "applying"],
-        "demonstrate": ["show", "indicate", "illustrate"],
-        "demonstrates": ["shows", "indicates", "illustrates"],
-        "demonstrated": ["showed", "indicated", "illustrated"],
-        "facilitate": ["enable", "support", "aid"],
-        "facilitates": ["enables", "supports", "aids"],
-        "significant": ["notable", "substantial", "marked"],
-        "significantly": ["notably", "substantially", "markedly"],
-        "subsequently": ["later", "afterward", "then"],
-        "approximately": ["roughly", "about", "nearly"],
-        "numerous": ["many", "several", "various"],
-        "commence": ["begin", "start"],
-        "commenced": ["began", "started"],
-        "ascertain": ["determine", "verify", "find"],
-        "elucidate": ["clarify", "explain"],
-        "mitigate": ["reduce", "lessen", "ease"],
-        "mitigates": ["reduces", "lessens", "eases"],
-        "augment": ["increase", "expand", "enhance"],
-        "paramount": ["essential", "vital", "primary"],
-        "comprehensive": ["thorough", "detailed", "broad"],
-        "predominantly": ["mainly", "largely", "chiefly"],
-        "acquire": ["gain", "obtain", "collect"],
-        "adequate": ["sufficient", "enough", "suitable"],
-        "endeavor": ["attempt", "effort", "try"],
-        "methodology": ["method", "approach", "technique"],
-        "implement": ["apply", "execute", "adopt"],
-        "implemented": ["applied", "executed", "adopted"],
-        "exhibits": ["shows", "displays", "presents"],
-        "exhibit": ["show", "display", "present"],
-        "thereby": ["thus", "hence"],
-        "wherein": ["where"],
+        "applications": ["software systems", "applications"],
+        "developers": ["practitioners", "engineers", "developers"],
+        "important": ["critical", "essential", "notable"],
+        "concern": ["risk", "vulnerability", "issue"],
+        "effort": ["manual effort", "labor"],
     },
     "editorial": {
-        "utilize": ["use", "tap"],
-        "utilizes": ["uses", "taps"],
-        "utilized": ["used", "tapped"],
-        "utilizing": ["using", "tapping"],
-        "demonstrate": ["show", "prove", "reveal"],
-        "demonstrates": ["shows", "proves", "reveals"],
-        "demonstrated": ["showed", "proved", "revealed"],
-        "facilitate": ["help", "ease", "support"],
-        "significant": ["major", "real", "clear"],
-        "significantly": ["greatly", "sharply", "clearly"],
-        "subsequently": ["later", "then", "soon"],
-        "approximately": ["about", "roughly", "around"],
-        "numerous": ["many", "several", "countless"],
-        "commence": ["start", "begin"],
-        "commenced": ["started", "began"],
-        "mitigate": ["ease", "curb", "reduce"],
-        "paramount": ["crucial", "vital", "central"],
-        "comprehensive": ["full", "complete", "thorough"],
-        "predominantly": ["mostly", "mainly", "largely"],
-        "implement": ["launch", "adopt", "run"],
-        "implemented": ["launched", "adopted", "ran"],
-        "methodology": ["method", "approach", "system"],
-        "adequate": ["enough", "solid", "fair"],
-        "endeavor": ["effort", "push", "try"],
+        "individuals": ["people", "readers", "folks"],
+        "applications": ["apps", "tools", "software"],
+        "modify": ["tweak", "change", "edit"],
+        "modifies": ["tweaks", "changes", "edits"],
     },
     "business": {
-        "utilize": ["use", "deploy"],
-        "utilizes": ["uses", "deploys"],
-        "utilized": ["used", "deployed"],
-        "utilizing": ["using", "deploying"],
-        "demonstrate": ["show", "prove"],
-        "demonstrates": ["shows", "proves"],
-        "facilitate": ["drive", "enable", "streamline"],
-        "significant": ["major", "material", "strong"],
-        "significantly": ["sharply", "notably", "clearly"],
-        "subsequently": ["then", "next", "later"],
-        "approximately": ["roughly", "about", "around"],
-        "numerous": ["many", "multiple", "several"],
+        "applications": ["systems", "platforms", "tools"],
+        "developers": ["engineering teams", "engineers"],
+        "concern": ["exposure", "risk", "gap"],
         "mitigate": ["reduce", "lower", "limit"],
-        "paramount": ["top", "critical", "key"],
-        "comprehensive": ["complete", "full", "end-to-end"],
-        "predominantly": ["mainly", "largely", "primarily"],
-        "implement": ["roll out", "execute", "adopt"],
-        "adequate": ["sufficient", "solid"],
     },
     "casual": {
-        "utilize": ["use"],
-        "utilizes": ["uses"],
-        "utilized": ["used"],
-        "utilizing": ["using"],
-        "demonstrate": ["show", "prove"],
-        "demonstrates": ["shows", "proves"],
-        "demonstrated": ["showed", "proved"],
-        "facilitate": ["help", "make"],
-        "significant": ["big", "major", "real"],
-        "significantly": ["way", "much", "far"],
+        "applications": ["apps", "programs"],
+        "developers": ["devs", "coders", "engineers"],
         "subsequently": ["then", "later"],
-        "approximately": ["about", "around"],
-        "numerous": ["many", "lots"],
-        "commence": ["start", "begin"],
-        "commenced": ["started", "began"],
-        "mitigate": ["cut", "ease", "fix"],
-        "paramount": ["huge", "key", "main"],
-        "comprehensive": ["full", "complete"],
-        "predominantly": ["mostly", "mainly"],
-        "implement": ["use", "try", "run"],
-        "adequate": ["enough", "good"],
-        "endeavor": ["try", "effort"],
-        "individuals": ["people", "folks"],
-        "obtain": ["get", "grab"],
-        "require": ["need"],
-        "requires": ["needs"],
-        "required": ["needed"],
+        "numerous": ["lots of", "many"],
         "purchase": ["buy"],
         "purchased": ["bought"],
     },
@@ -238,6 +277,12 @@ class HumanizeResult:
     elapsed_ms: float
 
 
+def _build_vocab(register: str) -> Dict[str, List[str]]:
+    vocab = dict(BASE_SYNONYMS)
+    vocab.update(REGISTER_OVERRIDES.get(register, {}))
+    return vocab
+
+
 def _deterministic_pick(options: List[str], seed_text: str) -> str:
     """Pick an option deterministically based on token context hash."""
     if len(options) == 1:
@@ -273,7 +318,6 @@ def _strip_watermarks(text: str) -> Tuple[str, int]:
     """Remove invisible zero-width characters and normalize AI typographic markers."""
     removed = len(ZERO_WIDTH_RE.findall(text))
     cleaned = ZERO_WIDTH_RE.sub("", text)
-    # Normalize non-breaking spaces and smart quotes
     nb_count = cleaned.count("\u00a0")
     cleaned = cleaned.replace("\u00a0", " ")
     cleaned = cleaned.replace("\u2018", "'").replace("\u2019", "'")
@@ -281,18 +325,17 @@ def _strip_watermarks(text: str) -> Tuple[str, int]:
     return cleaned, removed + nb_count
 
 
-def _replace_cliches(text: str, intensity: int) -> Tuple[str, int]:
-    """Replace overused AI phrases with natural alternatives."""
+def _replace_phrases(text: str, intensity: int) -> Tuple[str, int]:
+    """Replace overused AI phrases and stiff transitions with natural alternatives."""
     if intensity <= 0:
         return text, 0
     count = 0
     out = text
-    for pattern, choices in AI_CLICHES:
+    for pattern, choices in PHRASE_REPLACEMENTS:
         regex = re.compile(pattern, re.IGNORECASE)
 
         def _repl(match: re.Match) -> str:
             nonlocal count
-            # Gate by intensity deterministically
             h = int.from_bytes(
                 hashlib.md5(f"{match.group(0)}:{match.start()}".encode()).digest()[:2],
                 "big",
@@ -316,7 +359,7 @@ def _swap_synonyms(
     """Swap stiff vocabulary with register-appropriate synonyms."""
     if intensity <= 0:
         return text, 0
-    vocab = SYNONYMS_BY_REGISTER.get(register, SYNONYMS_BY_REGISTER["academic"])
+    vocab = _build_vocab(register)
     swaps = 0
 
     def _word_repl(match: re.Match) -> str:
@@ -349,7 +392,7 @@ def _vary_rhythm(text: str, register: str, intensity: int) -> Tuple[str, int]:
     restructured = 0
     out = text
 
-    # Normalize excessive AI em-dashes (" — " -> ", " or "; ")
+    # Normalize excessive AI em-dashes (" — " -> ", " or " - ")
     em_dash_re = re.compile(r"\s*—\s*")
     if em_dash_re.search(out):
         def _dash_repl(m: re.Match) -> str:
@@ -358,14 +401,9 @@ def _vary_rhythm(text: str, register: str, intensity: int) -> Tuple[str, int]:
             return _deterministic_pick([", ", " - "], str(m.start()))
         out = em_dash_re.sub(_dash_repl, out)
 
-    # Split overly long sentences joined by "; " or ", which " when intensity >= 40
+    # Split semicolon-joined clauses when intensity >= 40
     if intensity >= 40:
         semi_re = re.compile(r";\s+(?=[a-z])")
-        def _semi_repl(m: re.Match) -> str:
-            nonlocal restructured
-            restructured += 1
-            return ". "
-        # Capitalize after split
         parts = semi_re.split(out)
         if len(parts) > 1:
             rebuilt = [parts[0]]
@@ -404,12 +442,16 @@ def _transform_plain_segment(
         out, wm = _strip_watermarks(out)
 
     if replace_cliches and not word_count_parity:
-        out, cliches = _replace_cliches(out, intensity)
+        out, cliches = _replace_phrases(out, intensity)
 
     out, syns = _swap_synonyms(out, register, intensity, word_count_parity)
 
     if vary_rhythm and not word_count_parity:
         out, rhythm = _vary_rhythm(out, register, intensity)
+
+    # Fix a/an indefinite articles after synonym swaps (e.g. "an serious" -> "a serious")
+    out = re.sub(r"\b(a)\s+([aeiouAEIOU][a-zA-Z]*)\b", lambda m: ("An" if m.group(1).isupper() else "an") + " " + m.group(2), out)
+    out = re.sub(r"\b(an)\s+([bcdfghjklmnpqrstvwxyzBCDFGHJKLMNPQRSTVWXYZ][a-zA-Z]*)\b", lambda m: ("A" if m.group(1) == "An" else "a") + " " + m.group(2), out)
 
     return out, wm, cliches, syns, rhythm
 
@@ -426,7 +468,7 @@ def humanize_text(
     """Humanize input text while protecting code blocks, LaTeX math, URLs, and citations."""
     t0 = time.perf_counter()
     register = register.lower().strip()
-    if register not in SYNONYMS_BY_REGISTER:
+    if register not in REGISTER_OVERRIDES:
         register = "academic"
     intensity = max(0, min(100, int(intensity)))
 
@@ -440,7 +482,6 @@ def humanize_text(
     for idx, tok in enumerate(tokens):
         if not tok:
             continue
-        # Odd indices are protected spans (code, LaTeX, URLs, citations)
         if idx % 2 == 1:
             out_parts.append(tok)
         else:
