@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ai-to-Humanize</title>
+  <style>
+    :root {
+      --bg: #f6f8fb;
+      --card: #ffffff;
+      --card-muted: #f9fafc;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --success: #16a34a;
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 18px;
+      letter-spacing: -0.01em;
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--success);
+      background: #dcfce7;
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--success);
+    }
+    main {
+      max-width: 1280px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 24px;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .toolbar {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 16px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    .field {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    select {
+      background: var(--card-muted);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    input[type="range"] {
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+    label.check {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      color: var(--text);
+      cursor: pointer;
+      user-select: none;
+    }
+    label.check input { accent-color: var(--primary); }
+    .actions {
+      margin-left: auto;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .btn:hover { background: var(--card-muted); border-color: #cbd5e1; }
+    .btn-primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #ffffff;
+      padding: 9px 20px;
+    }
+    .btn-primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+    .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+      flex: 1;
+    }
+    @media (max-width: 900px) {
+      .workspace { grid-template-columns: 1fr; }
+    }
+    .pane {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      min-height: 440px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    .pane-header {
+      padding: 11px 16px;
+      background: var(--card-muted);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    textarea {
+      flex: 1;
+      width: 100%;
+      border: none;
+      outline: none;
+      padding: 16px;
+      font-size: 15px;
+      line-height: 1.65;
+      color: var(--text);
+      background: transparent;
+      resize: vertical;
+      font-family: inherit;
+    }
+    .pane-footer {
+      padding: 11px 16px;
+      border-top: 1px solid var(--border);
+      background: var(--card-muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 12px;
+    }
+    .metric {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 16px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+    }
+    .metric-title { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .metric-value { font-size: 20px; font-weight: 700; margin-top: 4px; color: var(--text); }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">Ai-to-Humanize</div>
+    <div class="status-pill"><span class="status-dot"></span>Engine Ready</div>
+  </header>
+
+  <main>
+    <section class="toolbar">
+      <div class="field">
+        <label for="register">Tone:</label>
+        <select id="register">
+          <option value="academic" selected>Academic</option>
+          <option value="editorial">Editorial / Blog</option>
+          <option value="business">Business</option>
+          <option value="casual">Casual</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="intensity">Strength: <strong id="intensity-val" style="color:var(--text)">75%</strong></label>
+        <input type="range" id="intensity" min="10" max="100" step="5" value="75" />
+      </div>
+
+      <label class="check"><input type="checkbox" id="strip-wm" checked /> Strip Hidden Chars</label>
+      <label class="check"><input type="checkbox" id="replace-cliches" checked /> Replace AI Phrases</label>
+      <label class="check"><input type="checkbox" id="vary-rhythm" checked /> Vary Rhythm</label>
+      <label class="check"><input type="checkbox" id="word-parity" /> Keep Exact Word Count</label>
+
+      <div class="actions">
+        <input type="file" id="file-upload" class="hidden" accept=".txt,.md,.tex,.docx" />
+        <button class="btn" id="upload-btn" type="button">Upload File</button>
+        <button class="btn btn-primary" id="run-btn" type="button">Humanize</button>
+      </div>
+    </section>
+
+    <section class="workspace">
+      <div class="pane">
+        <div class="pane-header">
+          <span>Input Article</span>
+          <span id="in-count">0 words</span>
+        </div>
+        <textarea id="input-text" placeholder="Paste your article or upload a .txt, .md, .tex, or .docx file..."></textarea>
+        <div class="pane-footer">
+          <button class="btn" id="sample-btn" type="button">Load Sample</button>
+          <button class="btn" id="clear-btn" type="button">Clear</button>
+        </div>
+      </div>
+
+      <div class="pane">
+        <div class="pane-header">
+          <span>Humanized Output</span>
+          <span id="out-count">0 words</span>
+        </div>
+        <textarea id="output-text" readonly placeholder="Your humanized article will appear here..."></textarea>
+        <div class="pane-footer">
+          <span id="status-msg">Ready</span>
+          <div style="display:flex; gap:8px;">
+            <button class="btn" id="copy-btn" type="button">Copy</button>
+            <button class="btn" id="download-txt-btn" type="button">Download .txt</button>
+            <button class="btn hidden" id="download-docx-btn" type="button">Download .docx</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="metrics">
+      <div class="metric"><div class="metric-title">Hidden Chars Removed</div><div class="metric-value" id="st-wm">0</div></div>
+      <div class="metric"><div class="metric-title">AI Phrases Replaced</div><div class="metric-value" id="st-cl">0</div></div>
+      <div class="metric"><div class="metric-title">Words Refined</div><div class="metric-value" id="st-sy">0</div></div>
+      <div class="metric"><div class="metric-title">Rhythm Adjustments</div><div class="metric-value" id="st-rh">0</div></div>
+      <div class="metric"><div class="metric-title">Sentence Variance</div><div class="metric-value" id="st-bu">0 → 0</div></div>
+      <div class="metric"><div class="metric-title">Processing Time</div><div class="metric-value" id="st-ms">0 ms</div></div>
+    </section>
+  </main>
+
+  <script>
+    const inputEl = document.getElementById('input-text');
+    const outputEl = document.getElementById('output-text');
+    const intensityEl = document.getElementById('intensity');
+    const intensityVal = document.getElementById('intensity-val');
+    const runBtn = document.getElementById('run-btn');
+    const statusMsg = document.getElementById('status-msg');
+    const fileInput = document.getElementById('file-upload');
+    const downloadDocxBtn = document.getElementById('download-docx-btn');
+    let lastUploadedDocx = null;
+
+    intensityEl.addEventListener('input', () => {
+      intensityVal.textContent = intensityEl.value + '%';
+    });
+
+    inputEl.addEventListener('input', () => {
+      const words = inputEl.value.trim() ? inputEl.value.trim().split(/\s+/).length : 0;
+      document.getElementById('in-count').textContent = words + ' words';
+    });
+
+    function getOpts() {
+      return {
+        register: document.getElementById('register').value,
+        intensity: parseInt(intensityEl.value, 10),
+        strip_watermarks: document.getElementById('strip-wm').checked,
+        replace_cliches: document.getElementById('replace-cliches').checked,
+        vary_rhythm: document.getElementById('vary-rhythm').checked,
+        word_count_parity: document.getElementById('word-parity').checked
+      };
+    }
+
+    function updateStats(data) {
+      document.getElementById('out-count').textContent = (data.words_out || 0) + ' words';
+      document.getElementById('st-wm').textContent = data.watermarks_removed ?? 0;
+      document.getElementById('st-cl').textContent = data.cliches_replaced ?? 0;
+      document.getElementById('st-sy').textContent = data.synonyms_swapped ?? 0;
+      document.getElementById('st-rh').textContent = data.sentences_restructured ?? 0;
+      document.getElementById('st-bu').textContent = `${data.burstiness_before ?? 0} → ${data.burstiness_after ?? 0}`;
+      document.getElementById('st-ms').textContent = `${data.elapsed_ms ?? 0} ms`;
+    }
+
+    runBtn.addEventListener('click', async () => {
+      const text = inputEl.value.trim();
+      if (!text) {
+        statusMsg.textContent = 'Enter text or upload a file first.';
+        return;
+      }
+      runBtn.disabled = true;
+      statusMsg.textContent = 'Processing...';
+      try {
+        const res = await fetch('/api/humanize', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text, ...getOpts() })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Request failed');
+        outputEl.value = data.text;
+        updateStats(data);
+        statusMsg.textContent = 'Complete';
+      } catch (err) {
+        statusMsg.textContent = 'Error: ' + err.message;
+      } finally {
+        runBtn.disabled = false;
+      }
+    });
+
+    document.getElementById('upload-btn').addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', async () => {
+      const file = fileInput.files[0];
+      if (!file) return;
+      const opts = getOpts();
+      const form = new FormData();
+      form.append('file', file);
+      Object.entries(opts).forEach(([k, v]) => form.append(k, String(v)));
+      statusMsg.textContent = `Processing ${file.name}...`;
+      try {
+        const res = await fetch('/api/humanize/file', { method: 'POST', body: form });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Upload failed');
+        outputEl.value = data.text;
+        updateStats(data);
+        statusMsg.textContent = `Processed ${file.name}`;
+        if (file.name.toLowerCase().endsWith('.docx')) {
+          lastUploadedDocx = file;
+          downloadDocxBtn.classList.remove('hidden');
+        } else {
+          lastUploadedDocx = null;
+          downloadDocxBtn.classList.add('hidden');
+        }
+      } catch (err) {
+        statusMsg.textContent = 'Error: ' + err.message;
+      }
+    });
+
+    downloadDocxBtn.addEventListener('click', async () => {
+      if (!lastUploadedDocx) return;
+      const opts = getOpts();
+      const form = new FormData();
+      form.append('file', lastUploadedDocx);
+      form.append('download', 'true');
+      Object.entries(opts).forEach(([k, v]) => form.append(k, String(v)));
+      const res = await fetch('/api/humanize/file', { method: 'POST', body: form });
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = lastUploadedDocx.name.replace(/\.docx$/i, '_humanized.docx');
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    document.getElementById('copy-btn').addEventListener('click', async () => {
+      if (!outputEl.value) return;
+      await navigator.clipboard.writeText(outputEl.value);
+      statusMsg.textContent = 'Copied';
+    });
+
+    document.getElementById('download-txt-btn').addEventListener('click', () => {
+      if (!outputEl.value) return;
+      const blob = new Blob([outputEl.value], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'humanized.txt';
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    document.getElementById('clear-btn').addEventListener('click', () => {
+      inputEl.value = '';
+      outputEl.value = '';
+      document.getElementById('in-count').textContent = '0 words';
+      document.getElementById('out-count').textContent = '0 words';
+      statusMsg.textContent = 'Ready';
+    });
+
+    document.getElementById('sample-btn').addEventListener('click', () => {
+      inputEl.value = "In today's fast-paced world, it is important to note that organizations utilize artificial intelligence to facilitate numerous workflows. Furthermore, leveraging a holistic approach plays a crucial role in navigating the complexities of modern publishing — it is a testament to seamless innovation. Subsequently, researchers must ascertain how to mitigate statistical artifacts while preserving `model.predict(x)` and $E = mc^2$.";
+      inputEl.dispatchEvent(new Event('input'));
+    });
+  </script>
+</body>
+</html>
