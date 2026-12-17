@@ -45,6 +45,8 @@ class HumanizeRequest(BaseModel):
     ngram_breaking: bool = True
     randomize_alignment: bool = False
     protected_terms: Optional[List[str]] = None
+    use_gemini: bool = False
+    gemini_api_key: Optional[str] = None
 
 
 @app.get("/api/health")
@@ -56,29 +58,36 @@ def health_check() -> dict:
 @app.post("/api/humanize")
 def api_humanize(req: HumanizeRequest) -> dict:
     """Humanize plain text or article content."""
-    result = humanize_text(
-        text=req.text,
-        register=req.register,
-        intensity=req.intensity,
-        strip_watermarks=req.strip_watermarks,
-        replace_cliches=req.replace_cliches,
-        vary_rhythm=req.vary_rhythm,
-        word_count_parity=req.word_count_parity,
-        synonym_swapping=req.synonym_swapping,
-        phrase_rewriting=req.phrase_rewriting,
-        determiner_swapping=req.determiner_swapping,
-        voice_transformations=req.voice_transformations,
-        sentence_fusion=req.sentence_fusion,
-        transition_injection=req.transition_injection,
-        clause_reorder=req.clause_reorder,
-        appositive_insertion=req.appositive_insertion,
-        discourse_rotation=req.discourse_rotation,
-        contractions_swapping=req.contractions_swapping,
-        ngram_breaking=req.ngram_breaking,
-        randomize_alignment=req.randomize_alignment,
-        protected_terms=req.protected_terms,
-    )
-    return asdict(result)
+    try:
+        result = humanize_text(
+            text=req.text,
+            register=req.register,
+            intensity=req.intensity,
+            strip_watermarks=req.strip_watermarks,
+            replace_cliches=req.replace_cliches,
+            vary_rhythm=req.vary_rhythm,
+            word_count_parity=req.word_count_parity,
+            synonym_swapping=req.synonym_swapping,
+            phrase_rewriting=req.phrase_rewriting,
+            determiner_swapping=req.determiner_swapping,
+            voice_transformations=req.voice_transformations,
+            sentence_fusion=req.sentence_fusion,
+            transition_injection=req.transition_injection,
+            clause_reorder=req.clause_reorder,
+            appositive_insertion=req.appositive_insertion,
+            discourse_rotation=req.discourse_rotation,
+            contractions_swapping=req.contractions_swapping,
+            ngram_breaking=req.ngram_breaking,
+            randomize_alignment=req.randomize_alignment,
+            protected_terms=req.protected_terms,
+            use_gemini=req.use_gemini,
+            gemini_api_key=req.gemini_api_key,
+        )
+        return asdict(result)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @app.post("/api/humanize/file")

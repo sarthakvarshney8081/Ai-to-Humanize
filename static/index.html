@@ -331,6 +331,10 @@
         <label for="protected-terms">Protected Terms (comma-separated words/phrases to never modify)</label>
         <input type="text" id="protected-terms" placeholder="e.g. Docker Sandboxes, microVMs, Claude Code, OpenAI Codex" />
       </div>
+      <div class="protected-row">
+        <label class="check" style="margin-bottom:4px;"><input type="checkbox" id="opt-use-gemini" /> AI Deep Rewrite (Optional Gemini BYOK — full sentence restructuring + rule pass)</label>
+        <input type="password" id="gemini-key" placeholder="Paste your Gemini API key (optional, never stored on server)" style="width:100%;padding:8px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--card-muted);color:var(--text);" />
+      </div>
     </details>
 
     <section class="workspace">
@@ -419,7 +423,9 @@
         contractions_swapping: document.getElementById('opt-contractions').checked,
         ngram_breaking: document.getElementById('opt-ngram').checked,
         randomize_alignment: document.getElementById('opt-randomize').checked,
-        protected_terms: protectedTerms
+        protected_terms: protectedTerms,
+        use_gemini: document.getElementById('opt-use-gemini').checked,
+        gemini_api_key: document.getElementById('gemini-key').value.trim() || null
       };
     }
 

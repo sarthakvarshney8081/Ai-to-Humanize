@@ -14,10 +14,14 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import math
+import os
 import random
 import re
 import time
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Set, Tuple
 
@@ -747,6 +751,56 @@ def _fix_articles(text: str) -> str:
     return out
 
 
+def _gemini_rewrite(text: str, register: str, api_key: str, protected_terms: Optional[List[str]] = None) -> str:
+    """Rewrite text using Gemini with a high-burstiness, anti-AI-footprint prompt."""
+    protected_note = ""
+    if protected_terms:
+        protected_note = f" Never alter these exact terms: {', '.join(protected_terms)}."
+
+    system_prompt = (
+        f"You are a human editor rewriting a draft in a natural {register} tone. "
+        "Your goal is to make the writing sound genuinely human-written, NOT like an AI.\n"
+        "Strict rules:\n"
+        "1. Preserve all facts, technical accuracy, Markdown headings (#, ##), bold (**...**), inline code (`...`), code blocks, URLs, and LaTeX math ($...$) exactly.\n"
+        "2. Vary sentence length aggressively (burstiness): mix short 5-9 word punchy sentences with longer 18-26 word explanations.\n"
+        "3. Restructure sentences from scratch—do NOT keep the same clause order or word-for-word phrasing.\n"
+        "4. Use natural contractions (it's, don't, can't, that's) unless the tone is strictly academic.\n"
+        "5. NEVER use AI clichés or stiff transitions: delve, tapestry, leverage, crucial, pivotal, comprehensive, seamless, foster, testament, moreover, furthermore, additionally, consequently, in today's fast-paced world, it is important to note.\n"
+        "6. Output ONLY the rewritten text—no intro, no commentary, no quotes."
+        f"{protected_note}"
+    )
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key.strip()}"
+    payload = {
+        "system_instruction": {"parts": [{"text": system_prompt}]},
+        "contents": [{"role": "user", "parts": [{"text": text}]}],
+        "generationConfig": {
+            "temperature": 1.05,
+            "topP": 0.95,
+        },
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        candidates = data.get("candidates") or []
+        if not candidates:
+            raise ValueError("Gemini returned no candidates.")
+        parts = candidates[0].get("content", {}).get("parts", [])
+        rewritten = "".join(p.get("text", "") for p in parts).strip()
+        if not rewritten:
+            raise ValueError("Gemini returned empty text.")
+        return rewritten
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="ignore")
+        raise RuntimeError(f"Gemini API error ({exc.code}): {err_body[:300]}") from exc
+
+
 def humanize_text(
     text: str,
     register: str = "academic",
@@ -768,6 +822,8 @@ def humanize_text(
     ngram_breaking: bool = True,
     randomize_alignment: bool = False,
     protected_terms: Optional[List[str]] = None,
+    use_gemini: bool = False,
+    gemini_api_key: Optional[str] = None,
 ) -> HumanizeResult:
     """Humanize input text while protecting code blocks, LaTeX math, URLs, citations, and custom terms."""
     t0 = time.perf_counter()
@@ -780,7 +836,14 @@ def humanize_text(
     words_in = len(text.split())
     burst_before = _sentence_burstiness(text)
 
-    tokens = PROTECTED_SPAN_RE.split(text)
+    working_text = text
+    effective_key = (gemini_api_key or os.getenv("GEMINI_API_KEY") or "").strip()
+    if use_gemini and not word_count_parity:
+        if not effective_key:
+            raise ValueError("Gemini API key is required when AI Deep Rewrite is enabled.")
+        working_text = _gemini_rewrite(working_text, register=register, api_key=effective_key, protected_terms=protected_terms)
+
+    tokens = PROTECTED_SPAN_RE.split(working_text)
     out_parts: List[str] = []
     total_wm = total_cliches = total_syns = total_rhythm = 0
 
