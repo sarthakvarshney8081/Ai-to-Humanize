@@ -1,8 +1,13 @@
 """Deterministic, POS-aware AI-to-Human text transformation engine.
 
-Combines curated phrase/collocation rewriting, POS-tagged NLTK WordNet lexical
-substitution, and syntactic clause restructuring to break AI n-gram sequences
-(perplexity) and uniform sentence cadence (burstiness).
+Implements multi-stage stylistic and syntactic transformations:
+- Invisible watermark & zero-width character purging
+- Multi-word AI phrase & collocation rewriting
+- POS-tagged NLTK WordNet + curated synonym swapping
+- Determiner swapping & discourse marker rotation
+- Transition injection & appositive parenthetical insertion
+- Voice transformation, clause reordering & sentence fusion
+- N-gram chain breaking, contractions & custom protected terms
 """
 
 from __future__ import annotations
@@ -10,16 +15,16 @@ from __future__ import annotations
 import hashlib
 import io
 import math
+import random
 import re
 import time
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 import nltk
 from docx import Document
 from nltk.corpus import wordnet as wn
 
-# Invisible zero-width and tracking Unicode characters often embedded by LLMs / watermarks
 ZERO_WIDTH_CHARS = {
     "\u200b", "\u200c", "\u200d", "\u200e", "\u200f",
     "\ufeff", "\u2060", "\u00ad", "\u034f", "\u180e",
@@ -27,12 +32,10 @@ ZERO_WIDTH_CHARS = {
 }
 ZERO_WIDTH_RE = re.compile("[" + "".join(re.escape(c) for c in ZERO_WIDTH_CHARS) + "]")
 
-# Protected spans: fenced code, inline code, LaTeX display/inline math, URLs, citations
 PROTECTED_SPAN_RE = re.compile(
     r"(```[\s\S]*?```|`[^`\n]+`|\$\$[\s\S]*?\$\$|\$[^$\n]+\$|https?://\S+|\\cite\{[^}]+\}|\[[0-9,\s-]+\])"
 )
 
-# Common words & auxiliaries to never swap via WordNet (preserves grammar & clarity)
 KEEP_WORDS = {
     "be", "is", "am", "are", "was", "were", "been", "being",
     "have", "has", "had", "having", "do", "does", "did", "doing",
@@ -48,7 +51,6 @@ KEEP_WORDS = {
     "test", "testing", "exact", "place", "spot", "isolation", "assistant", "assistants",
 }
 
-# Multi-word AI clichés, transitions, and predictable collocations
 PHRASE_REPLACEMENTS: List[Tuple[str, List[str]]] = [
     (r"\bin today's fast-paced world\b", ["today", "these days", "in modern life"]),
     (r"\bin today's digital age\b", ["today", "in the digital era", "nowadays"]),
@@ -75,26 +77,10 @@ PHRASE_REPLACEMENTS: List[Tuple[str, List[str]]] = [
     (r"\bholistic approach\b", ["broad approach", "complete view", "well-rounded method"]),
     (r"\bseamless\b", ["smooth", "effortless", "clean"]),
     (r"\bseamlessly\b", ["smoothly", "cleanly", "easily"]),
-    (r"\bin conclusion,\b", ["To wrap up,", "Ultimately,", "In short,"]),
-    (r"\bto summarize,\b", ["In short,", "Briefly,", "Overall,"]),
-    (r"\bfurthermore,\b", ["Also,", "Beyond that,", "On top of that,"]),
-    (r"\bmoreover,\b", ["Besides,", "What's more,", "Plus,"]),
-    (r"\badditionally,\b", ["Also,", "Plus,", "Along with that,"]),
-    (r"\bconsequently,\b", ["As a result,", "So,", "Because of that,"]),
-    (r"\bnevertheless,\b", ["Still,", "Even so,", "Yet,"]),
-    (r"\bnonetheless,\b", ["Still,", "Even so,", "All the same,"]),
-    (r"\bhowever,\b", ["That said,", "Still,", "Even so,", "Here is the catch:"]),
-    (r"\btherefore,\b", ["So,", "For that reason,", "As a result,"]),
-    (r"\bin addition,\b", ["Also,", "On top of that,", "Plus,"]),
-    (r"\bfor example,\b", ["For instance,", "Say,", "Take this example:"]),
-    (r"\bon the other hand,\b", ["Then again,", "Conversely,", "By contrast,"]),
-    (r"\bat the end of the day,\b", ["Ultimately,", "In practice,"]),
-    (r"\bin light of this,\b", ["Given this,", "Because of this,"]),
     (r"\bparadigm shift\b", ["major change", "big shift", "turning point"]),
     (r"\bgame-changer\b", ["major breakthrough", "turning point"]),
     (r"\bgroundbreaking\b", ["original", "pioneering", "new"]),
     (r"\bunlock the potential of\b", ["get more out of", "make full use of"]),
-    # Common AI structural & prose collocations
     (r"\bis changing the way\b", ["is reshaping how", "is transforming how", "is shifting how"]),
     (r"\bare changing the way\b", ["are reshaping how", "are transforming how"]),
     (r"\bcome into the picture\b", ["step in", "make a difference", "enter the mix"]),
@@ -132,7 +118,44 @@ PHRASE_REPLACEMENTS: List[Tuple[str, List[str]]] = [
     (r"\bmakes sure\b", ["verifies", "checks"]),
 ]
 
-# High-coverage curated vocabulary (checked before WordNet fallback)
+DISCOURSE_ROTATIONS: List[Tuple[str, List[str]]] = [
+    (r"\bHowever,\s+", ["But ", "That said, ", "Still, ", "Even so, "]),
+    (r"\bTherefore,\s+", ["So, ", "And thus, ", "For that reason, "]),
+    (r"\bFurthermore,\s+", ["What's more, ", "Also, ", "Beyond that, "]),
+    (r"\bMoreover,\s+", ["Besides, ", "What's more, ", "Plus, "]),
+    (r"\bAdditionally,\s+", ["Also, ", "On top of that, ", "Plus, "]),
+    (r"\bConsequently,\s+", ["As a result, ", "So, ", "Because of that, "]),
+    (r"\bNevertheless,\s+", ["Still, ", "Even so, ", "Yet "]),
+    (r"\bNonetheless,\s+", ["Still, ", "Even so, ", "All the same, "]),
+    (r"\bIn conclusion,\s+", ["To wrap up, ", "Ultimately, ", "In short, "]),
+    (r"\bTo summarize,\s+", ["In short, ", "Briefly, ", "Overall, "]),
+    (r"\bIn addition,\s+", ["Also, ", "On top of that, ", "Plus, "]),
+    (r"\bFor example,\s+", ["For instance, ", "Say, ", "Take this case: "]),
+    (r"\bOn the other hand,\s+", ["Then again, ", "By contrast, ", "Conversely, "]),
+]
+
+DETERMINER_SWAPS: List[Tuple[str, List[str]]] = [
+    (r"\bthis\b", ["that"]),
+    (r"\bthese\b", ["those"]),
+    (r"\bevery\b", ["each"]),
+]
+
+TRANSITION_OPENERS = [
+    "What's more,",
+    "In practice,",
+    "Simply put,",
+    "At the same time,",
+    "To be fair,",
+    "In fact,",
+]
+
+APPOSITIVE_INSERTS = [
+    ", broadly speaking,",
+    " (in practical terms)",
+    ", for the most part,",
+    ", in essence,",
+]
+
 BASE_SYNONYMS: Dict[str, List[str]] = {
     "utilize": ["use", "employ", "apply"],
     "utilizes": ["uses", "employs", "applies"],
@@ -155,8 +178,8 @@ BASE_SYNONYMS: Dict[str, List[str]] = {
     "establish": ["create", "set up", "form", "build"],
     "establishes": ["creates", "sets up", "forms", "builds"],
     "established": ["created", "set up", "formed", "built"],
-    "maintain": ["keep", "support", "manage"],
-    "maintains": ["keeps", "supports", "manages"],
+    "maintain": ["keep", "support", "sustain", "manage"],
+    "maintains": ["keeps", "supports", "sustains", "manages"],
     "introduce": ["bring in", "create", "present"],
     "introduces": ["brings in", "creates", "raises"],
     "introduced": ["brought in", "created", "raised"],
@@ -238,7 +261,7 @@ BASE_SYNONYMS: Dict[str, List[str]] = {
     "runs": ["executes", "launches", "operates"],
     "uses": ["employs", "relies on", "runs on"],
     "using": ["employing", "applying", "running"],
-    "significant": ["major", "notable", "substantial", "real"],
+    "significant": ["major", "notable", "noticeable", "substantial"],
     "significantly": ["notably", "sharply", "greatly", "clearly"],
     "important": ["key", "major", "critical", "serious"],
     "unexpected": ["unplanned", "surprise", "unintended", "sudden"],
@@ -390,12 +413,25 @@ def _build_vocab(register: str) -> Dict[str, List[str]]:
     return vocab
 
 
-def _deterministic_pick(options: List[str], seed_text: str) -> str:
+def _pick(options: List[str], seed_text: str, randomize: bool) -> str:
     if len(options) == 1:
         return options[0]
+    if randomize:
+        return random.choice(options)
     digest = hashlib.sha256(seed_text.encode("utf-8")).digest()
     idx = int.from_bytes(digest[:4], "big") % len(options)
     return options[idx]
+
+
+def _gate(seed_text: str, threshold: int, randomize: bool) -> bool:
+    if threshold >= 100:
+        return True
+    if threshold <= 0:
+        return False
+    if randomize:
+        return random.randint(0, 99) < threshold
+    h = int.from_bytes(hashlib.md5(seed_text.encode("utf-8")).digest()[:2], "big") % 100
+    return h < threshold
 
 
 def _match_case(source: str, target: str) -> str:
@@ -428,33 +464,36 @@ def _strip_watermarks(text: str) -> Tuple[str, int]:
     return cleaned, removed + nb_count
 
 
-def _replace_phrases(text: str, intensity: int) -> Tuple[str, int]:
-    if intensity <= 0:
+def _apply_pattern_table(
+    text: str,
+    table: List[Tuple[str, List[str]]],
+    threshold: int,
+    randomize: bool,
+    protected: Set[str],
+) -> Tuple[str, int]:
+    if threshold <= 0:
         return text, 0
     count = 0
     out = text
-    eff_intensity = min(100, int(intensity * 1.15))
-    for pattern, choices in PHRASE_REPLACEMENTS:
+    for pattern, choices in table:
         regex = re.compile(pattern, re.IGNORECASE)
 
         def _repl(match: re.Match) -> str:
             nonlocal count
-            h = int.from_bytes(
-                hashlib.md5(f"{match.group(0)}:{match.start()}".encode()).digest()[:2],
-                "big",
-            ) % 100
-            if h >= eff_intensity:
-                return match.group(0)
+            matched = match.group(0)
+            if any(p in matched.lower() for p in protected):
+                return matched
+            if not _gate(f"{matched}:{match.start()}", threshold, randomize):
+                return matched
             count += 1
-            chosen = _deterministic_pick(choices, f"{match.group(0)}:{match.start()}")
-            return _match_case(match.group(0), chosen)
+            chosen = _pick(choices, f"{matched}:{match.start()}", randomize)
+            return _match_case(matched, chosen)
 
         out = regex.sub(_repl, out)
     return out, count
 
 
 def _wn_pos(tag: str) -> Optional[str]:
-    """Map Penn Treebank POS tag to WordNet POS for safe substitution."""
     if tag == "JJ":
         return wn.ADJ
     if tag == "RB":
@@ -467,13 +506,11 @@ def _wn_pos(tag: str) -> Optional[str]:
 
 
 def _wordnet_synonyms(word: str, wn_pos: str) -> List[str]:
-    """Return clean, high-frequency single-word WordNet synonyms from the primary synset."""
     lower = word.lower()
     synsets = wn.synsets(lower, pos=wn_pos)
     if not synsets:
         return []
     candidates: List[str] = []
-    # Restrict strictly to the primary synset and common lemmas (count >= 3)
     for lemma in synsets[0].lemmas():
         if lemma.count() < 3:
             continue
@@ -490,10 +527,7 @@ def _wordnet_synonyms(word: str, wn_pos: str) -> List[str]:
 
 
 def _pos_tag_words(text: str) -> Dict[int, str]:
-    """Return a mapping of character start offset -> POS tag for alphabetic words."""
-    tokens_with_spans: List[Tuple[str, int]] = []
-    for m in re.finditer(r"\b[A-Za-z]+\b", text):
-        tokens_with_spans.append((m.group(0), m.start()))
+    tokens_with_spans = [(m.group(0), m.start()) for m in re.finditer(r"\b[A-Za-z]+\b", text)]
     if not tokens_with_spans:
         return {}
     words = [w for w, _ in tokens_with_spans]
@@ -506,6 +540,8 @@ def _swap_synonyms(
     register: str,
     intensity: int,
     word_count_parity: bool,
+    randomize: bool,
+    protected: Set[str],
 ) -> Tuple[str, int]:
     if intensity <= 0:
         return text, 0
@@ -520,28 +556,24 @@ def _swap_synonyms(
         lower = word.lower()
         start = match.start()
 
-        # 1. Curated vocabulary first
+        if lower in protected:
+            return word
+
         if lower in vocab:
             candidates = vocab[lower]
             if word_count_parity:
                 candidates = [c for c in candidates if len(c.split()) == 1]
                 if not candidates:
                     return word
-            h = int.from_bytes(
-                hashlib.md5(f"{lower}:{start}".encode()).digest()[:2],
-                "big",
-            ) % 100
-            if h >= eff_intensity:
+            if not _gate(f"{lower}:{start}", eff_intensity, randomize):
                 return word
             swaps += 1
-            chosen = _deterministic_pick(candidates, f"{lower}:{start}")
+            chosen = _pick(candidates, f"{lower}:{start}", randomize)
             return _match_case(word, chosen)
 
-        # 2. POS-tagged WordNet fallback for content words >= 4 chars
         if len(word) < 4 or lower in KEEP_WORDS:
             return word
         tag = pos_map.get(start, "")
-        # Skip proper nouns and capitalized mid-sentence terms (product names)
         if tag in {"NNP", "NNPS"}:
             return word
         if word[0].isupper() and start > 0 and text[start - 1] not in ".!?\n":
@@ -554,38 +586,68 @@ def _swap_synonyms(
         if not wn_cands:
             return word
 
-        # Gate WordNet slightly more conservatively than curated vocab to keep prose natural
-        wn_gate = min(85, intensity)
-        h = int.from_bytes(
-            hashlib.md5(f"wn:{lower}:{start}".encode()).digest()[:2],
-            "big",
-        ) % 100
-        if h >= wn_gate:
+        if not _gate(f"wn:{lower}:{start}", min(85, intensity), randomize):
             return word
         swaps += 1
-        chosen = _deterministic_pick(wn_cands, f"wn:{lower}:{start}")
+        chosen = _pick(wn_cands, f"wn:{lower}:{start}", randomize)
         return _match_case(word, chosen)
 
     out = re.sub(r"\b[A-Za-z]+\b", _word_repl, text)
     return out, swaps
 
 
-def _vary_rhythm(text: str, register: str, intensity: int) -> Tuple[str, int]:
-    """Break uniform AI sentence cadence via clause inversion, splits, and contractions."""
+def _apply_voice_and_structure(
+    text: str,
+    intensity: int,
+    voice_transformations: bool,
+    clause_reorder: bool,
+    sentence_fusion: bool,
+    transition_injection: bool,
+    appositive_insertion: bool,
+    ngram_breaking: bool,
+    randomize: bool,
+) -> Tuple[str, int]:
+    """Apply syntactic restructuring, voice shifts, transition injection, and appositives."""
     restructured = 0
     out = text
 
-    # 1. Normalize excessive AI em-dashes
-    em_dash_re = re.compile(r"\s*—\s*")
-    if em_dash_re.search(out):
-        def _dash_repl(m: re.Match) -> str:
+    # 1. Clause Reordering (fronting/inverting adverbial clauses)
+    if clause_reorder and intensity >= 55:
+        for pat, conj in [
+            (r"\bInstead of ([^,\n]{12,75}),\s+([A-Z][a-z]+)\s+([^.!?\n]{15,95})\.", "rather than"),
+            (r"\bWhen ([^,\n]{12,70}),\s+([A-Z][a-z]+)\s+([^.!?\n]{15,95})\.", "whenever"),
+            (r"\bBecause ([^,\n]{12,70}),\s+([A-Z][a-z]+)\s+([^.!?\n]{15,95})\.", "since"),
+        ]:
+            regex = re.compile(pat)
+            def _inv(m: re.Match, c: str = conj) -> str:
+                nonlocal restructured
+                restructured += 1
+                x = m.group(1)[0].lower() + m.group(1)[1:]
+                return f"{m.group(2)} {m.group(3)} {c} {x}."
+            out = regex.sub(_inv, out)
+
+    # 2. Voice Transformations (active modal -> passive-like shift on common patterns)
+    if voice_transformations and intensity >= 65:
+        voice_re = re.compile(r"\bThey can (write|build|run|create|handle|manage)\s+([a-z]{3,20})([,.])")
+        past_map = {
+            "write": "written", "build": "built", "run": "run",
+            "create": "created", "handle": "handled", "manage": "managed",
+        }
+        def _v_repl(m: re.Match) -> str:
             nonlocal restructured
             restructured += 1
-            return _deterministic_pick([", ", " - "], str(m.start()))
-        out = em_dash_re.sub(_dash_repl, out)
+            verb = past_map.get(m.group(1).lower(), m.group(1))
+            obj = m.group(2)
+            return f"{obj[0].upper() + obj[1:]} can be {verb} by them{m.group(3)}"
+        out = voice_re.sub(_v_repl, out)
 
-    # 2. Split semicolon-joined clauses
-    if intensity >= 40:
+    # 3. N-Gram Chain Breaking (split semicolons & predictable subordinate clauses)
+    if ngram_breaking and intensity >= 45:
+        em_dash_re = re.compile(r"\s*—\s*")
+        if em_dash_re.search(out):
+            out = em_dash_re.sub(lambda m: _pick([", ", " - "], str(m.start()), randomize), out)
+            restructured += 1
+
         semi_re = re.compile(r";\s+(?=[a-z])")
         parts = semi_re.split(out)
         if len(parts) > 1:
@@ -595,8 +657,6 @@ def _vary_rhythm(text: str, register: str, intensity: int) -> Tuple[str, int]:
                 rebuilt.append(p[0].upper() + p[1:] if p else p)
             out = ". ".join(rebuilt)
 
-    # 3. Break predictable ", which ", " so that ", ", allowing ", ", enabling " clauses
-    if intensity >= 55:
         for pat, lead in [
             (r"([^.!?\n]{30,}),\s+which\s+([a-z])", "That "),
             (r"([^.!?\n]{30,})\s+so that\s+([a-z])", "That way, "),
@@ -604,47 +664,76 @@ def _vary_rhythm(text: str, register: str, intensity: int) -> Tuple[str, int]:
             (r"([^.!?\n]{30,}),\s+enabling\s+([a-z])", "This lets "),
         ]:
             regex = re.compile(pat)
-            def _split_repl(m: re.Match, prefix: str = lead) -> str:
+            def _sp(m: re.Match, prefix: str = lead) -> str:
                 nonlocal restructured
                 restructured += 1
-                if prefix in {"That ", "That way, "}:
-                    return f"{m.group(1)}. {prefix}{m.group(2)}"
                 return f"{m.group(1)}. {prefix}{m.group(2)}"
-            out = regex.sub(_split_repl, out)
+            out = regex.sub(_sp, out)
 
-    # 4. Clause inversion on "Instead of X, Subject Y." and "When X, Subject Y."
-    if intensity >= 65:
-        instead_re = re.compile(r"\bInstead of ([^,\n]{12,75}),\s+([A-Z][a-z]+)\s+([^.!?\n]{15,95})\.")
-        def _instead_repl(m: re.Match) -> str:
+    # 4. Sentence Fusion (combine short adjacent sentences < 55 chars)
+    if sentence_fusion and intensity >= 60:
+        fuse_re = re.compile(r"([A-Z][^.!?]{12,55})\.\s+([A-Z][a-z]+\s+[^.!?]{12,55})\.")
+        def _fuse(m: re.Match) -> str:
             nonlocal restructured
+            if not _gate(f"fuse:{m.start()}", 45, randomize):
+                return m.group(0)
             restructured += 1
-            x = m.group(1)[0].lower() + m.group(1)[1:]
-            return f"{m.group(2)} {m.group(3)} rather than {x}."
-        out = instead_re.sub(_instead_repl, out)
+            second = m.group(2)[0].lower() + m.group(2)[1:]
+            return f"{m.group(1)}, and {second}."
+        out = fuse_re.sub(_fuse, out)
 
-        when_re = re.compile(r"\bWhen ([^,\n]{12,70}),\s+([A-Z][a-z]+)\s+([^.!?\n]{15,95})\.")
-        def _when_repl(m: re.Match) -> str:
-            nonlocal restructured
-            restructured += 1
-            x = m.group(1)[0].lower() + m.group(1)[1:]
-            return f"{m.group(2)} {m.group(3)} whenever {x}."
-        out = when_re.sub(_when_repl, out)
+    # 5. Transition Injection & Appositive Insertion (paragraph-level)
+    if transition_injection or appositive_insertion:
+        lines = out.split("\n")
+        new_lines: List[str] = []
+        for idx, line in enumerate(lines):
+            stripped = line.strip()
+            # Never inject into Markdown headings, lists, or short lines
+            if not stripped or stripped.startswith(("#", "-", "*", ">", "|")) or len(stripped) < 60:
+                new_lines.append(line)
+                continue
 
-    # 5. Apply natural contractions
-    if (register in {"editorial", "business", "casual"} and intensity >= 30) or intensity >= 85:
-        for pat, repl in CONTRACTIONS:
-            regex = re.compile(pat, re.IGNORECASE)
-            def _c_repl(m: re.Match) -> str:
-                nonlocal restructured
-                restructured += 1
-                return _match_case(m.group(0), repl)
-            out = regex.sub(_c_repl, out)
+            if transition_injection and intensity >= 60 and _gate(f"tr:{idx}:{stripped[:12]}", 38, randomize):
+                opener = _pick(TRANSITION_OPENERS, f"tr:{idx}", randomize)
+                # Only prepend if not already starting with a transition
+                if not any(stripped.startswith(o.split(",")[0]) for o in TRANSITION_OPENERS):
+                    restructured += 1
+                    # Keep proper noun / acronym capitalization, lowercase ordinary starters
+                    first_word = stripped.split()[0]
+                    if first_word.lower() not in {"ai", "docker", "claude", "openai", "github", "i"} and not first_word.isupper():
+                        stripped = stripped[0].lower() + stripped[1:]
+                    stripped = f"{opener} {stripped}"
+
+            if appositive_insertion and intensity >= 65 and _gate(f"app:{idx}:{stripped[:12]}", 35, randomize):
+                app = _pick(APPOSITIVE_INSERTS, f"app:{idx}", randomize)
+                m = re.search(r"\b(can|will|is|are)\s+([a-z]{3,15})\b", stripped)
+                if m and app.strip(" ,()") not in stripped:
+                    restructured += 1
+                    pos = m.end(1)
+                    stripped = stripped[:pos] + app + stripped[pos:]
+
+            new_lines.append(stripped)
+        out = "\n".join(new_lines)
 
     return out, restructured
 
 
+def _apply_contractions(text: str, register: str, intensity: int) -> Tuple[str, int]:
+    if not ((register in {"editorial", "business", "casual"} and intensity >= 30) or intensity >= 85):
+        return text, 0
+    count = 0
+    out = text
+    for pat, repl in CONTRACTIONS:
+        regex = re.compile(pat, re.IGNORECASE)
+        def _c_repl(m: re.Match) -> str:
+            nonlocal count
+            count += 1
+            return _match_case(m.group(0), repl)
+        out = regex.sub(_c_repl, out)
+    return out, count
+
+
 def _fix_articles(text: str) -> str:
-    """Ensure a/an agreement after synonym substitution."""
     out = re.sub(
         r"\b(a)\s+([aeiouAEIOU][a-zA-Z]*)\b",
         lambda m: ("An" if m.group(1) == "A" else "an") + " " + m.group(2),
@@ -653,53 +742,40 @@ def _fix_articles(text: str) -> str:
     out = re.sub(
         r"\b(an)\s+([bcdfghjklmnpqrstvwxyzBCDFGHJKLMNPQRSTVWXYZ][a-zA-Z]*)\b",
         lambda m: ("A" if m.group(1) == "An" else "a") + " " + m.group(2),
-        out,
+        text,
     )
     return out
-
-
-def _transform_plain_segment(
-    segment: str,
-    register: str,
-    intensity: int,
-    strip_watermarks: bool,
-    replace_cliches: bool,
-    vary_rhythm: bool,
-    word_count_parity: bool,
-) -> Tuple[str, int, int, int, int]:
-    wm = cliches = syns = rhythm = 0
-    out = segment
-
-    if strip_watermarks:
-        out, wm = _strip_watermarks(out)
-
-    if replace_cliches and not word_count_parity:
-        out, cliches = _replace_phrases(out, intensity)
-
-    out, syns = _swap_synonyms(out, register, intensity, word_count_parity)
-
-    if vary_rhythm and not word_count_parity:
-        out, rhythm = _vary_rhythm(out, register, intensity)
-
-    out = _fix_articles(out)
-    return out, wm, cliches, syns, rhythm
 
 
 def humanize_text(
     text: str,
     register: str = "academic",
-    intensity: int = 75,
+    intensity: int = 85,
     strip_watermarks: bool = True,
     replace_cliches: bool = True,
     vary_rhythm: bool = True,
     word_count_parity: bool = False,
+    synonym_swapping: bool = True,
+    phrase_rewriting: bool = True,
+    determiner_swapping: bool = True,
+    voice_transformations: bool = True,
+    sentence_fusion: bool = True,
+    transition_injection: bool = True,
+    clause_reorder: bool = True,
+    appositive_insertion: bool = True,
+    discourse_rotation: bool = True,
+    contractions_swapping: bool = True,
+    ngram_breaking: bool = True,
+    randomize_alignment: bool = False,
+    protected_terms: Optional[List[str]] = None,
 ) -> HumanizeResult:
-    """Humanize input text while protecting code blocks, LaTeX math, URLs, and citations."""
+    """Humanize input text while protecting code blocks, LaTeX math, URLs, citations, and custom terms."""
     t0 = time.perf_counter()
     register = register.lower().strip()
     if register not in REGISTER_OVERRIDES:
         register = "academic"
     intensity = max(0, min(100, int(intensity)))
+    protected = {t.strip().lower() for t in (protected_terms or []) if t.strip()}
 
     words_in = len(text.split())
     burst_before = _sentence_burstiness(text)
@@ -713,21 +789,47 @@ def humanize_text(
             continue
         if idx % 2 == 1:
             out_parts.append(tok)
-        else:
-            transformed, wm, cl, sy, rh = _transform_plain_segment(
-                tok,
-                register=register,
-                intensity=intensity,
-                strip_watermarks=strip_watermarks,
-                replace_cliches=replace_cliches,
-                vary_rhythm=vary_rhythm,
-                word_count_parity=word_count_parity,
-            )
-            out_parts.append(transformed)
+            continue
+
+        out = tok
+        if strip_watermarks:
+            out, wm = _strip_watermarks(out)
             total_wm += wm
-            total_cliches += cl
+
+        if not word_count_parity:
+            if replace_cliches and phrase_rewriting:
+                out, cl = _apply_pattern_table(out, PHRASE_REPLACEMENTS, min(100, int(intensity * 1.15)), randomize_alignment, protected)
+                total_cliches += cl
+            if discourse_rotation:
+                out, dr = _apply_pattern_table(out, DISCOURSE_ROTATIONS, min(100, int(intensity * 1.1)), randomize_alignment, protected)
+                total_cliches += dr
+            if determiner_swapping:
+                out, det = _apply_pattern_table(out, DETERMINER_SWAPS, min(75, intensity), randomize_alignment, protected)
+                total_syns += det
+
+        if synonym_swapping:
+            out, sy = _swap_synonyms(out, register, intensity, word_count_parity, randomize_alignment, protected)
             total_syns += sy
+
+        if vary_rhythm and not word_count_parity:
+            out, rh = _apply_voice_and_structure(
+                out,
+                intensity=intensity,
+                voice_transformations=voice_transformations,
+                clause_reorder=clause_reorder,
+                sentence_fusion=sentence_fusion,
+                transition_injection=transition_injection,
+                appositive_insertion=appositive_insertion,
+                ngram_breaking=ngram_breaking,
+                randomize=randomize_alignment,
+            )
             total_rhythm += rh
+            if contractions_swapping:
+                out, cc = _apply_contractions(out, register, intensity)
+                total_rhythm += cc
+
+        out = _fix_articles(out)
+        out_parts.append(out)
 
     final_text = "".join(out_parts)
     words_out = len(final_text.split())
@@ -751,11 +853,12 @@ def humanize_text(
 def humanize_docx(
     file_bytes: bytes,
     register: str = "academic",
-    intensity: int = 75,
+    intensity: int = 85,
     strip_watermarks: bool = True,
     replace_cliches: bool = True,
     vary_rhythm: bool = True,
     word_count_parity: bool = False,
+    protected_terms: Optional[List[str]] = None,
 ) -> Tuple[bytes, HumanizeResult]:
     """Humanize a .docx file in-place, preserving formatting, styles, and tables."""
     t0 = time.perf_counter()
@@ -780,6 +883,7 @@ def humanize_docx(
                 replace_cliches=replace_cliches,
                 vary_rhythm=vary_rhythm,
                 word_count_parity=word_count_parity,
+                protected_terms=protected_terms,
             )
             run.text = res.text
             agg["words_in"] += res.words_in

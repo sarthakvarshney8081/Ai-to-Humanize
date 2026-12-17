@@ -209,6 +209,64 @@
     .metric-title { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
     .metric-value { font-size: 20px; font-weight: 700; margin-top: 4px; color: var(--text); }
     .hidden { display: none; }
+    details.advanced {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 18px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    details.advanced summary {
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      user-select: none;
+    }
+    .adv-grid {
+      margin-top: 14px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 10px 18px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+    .protected-row {
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .protected-row label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .protected-row input[type="text"] {
+      width: 100%;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 13px;
+      background: var(--card-muted);
+      color: var(--text);
+    }
+    .diff-view {
+      flex: 1;
+      padding: 16px;
+      font-size: 15px;
+      line-height: 1.65;
+      overflow-y: auto;
+      white-space: pre-wrap;
+    }
+    .diff-added {
+      background: #fef08a;
+      border-bottom: 2px solid #eab308;
+      border-radius: 3px;
+      padding: 0 2px;
+    }
   </style>
 </head>
 <body>
@@ -253,6 +311,28 @@
       </div>
     </section>
 
+    <details class="advanced">
+      <summary>Advanced Settings &amp; Protected Terms</summary>
+      <div class="adv-grid">
+        <label class="check"><input type="checkbox" id="opt-synonym" checked /> Synonym Swapping</label>
+        <label class="check"><input type="checkbox" id="opt-phrase" checked /> Phrase Rewriting</label>
+        <label class="check"><input type="checkbox" id="opt-determiner" checked /> Determiner Swapping</label>
+        <label class="check"><input type="checkbox" id="opt-voice" checked /> Voice Transformations</label>
+        <label class="check"><input type="checkbox" id="opt-fusion" checked /> Sentence Fusion</label>
+        <label class="check"><input type="checkbox" id="opt-transition" checked /> Transition Injection</label>
+        <label class="check"><input type="checkbox" id="opt-reorder" checked /> Clause &amp; Word Reorder</label>
+        <label class="check"><input type="checkbox" id="opt-appositive" checked /> Appositive Insertion</label>
+        <label class="check"><input type="checkbox" id="opt-discourse" checked /> Discourse Rotation</label>
+        <label class="check"><input type="checkbox" id="opt-contractions" checked /> Contractions Swapping</label>
+        <label class="check"><input type="checkbox" id="opt-ngram" checked /> N-Gram Chain Breaking</label>
+        <label class="check"><input type="checkbox" id="opt-randomize" /> Randomize Alignment</label>
+      </div>
+      <div class="protected-row">
+        <label for="protected-terms">Protected Terms (comma-separated words/phrases to never modify)</label>
+        <input type="text" id="protected-terms" placeholder="e.g. Docker Sandboxes, microVMs, Claude Code, OpenAI Codex" />
+      </div>
+    </details>
+
     <section class="workspace">
       <div class="pane">
         <div class="pane-header">
@@ -269,9 +349,13 @@
       <div class="pane">
         <div class="pane-header">
           <span>Humanized Output</span>
-          <span id="out-count">0 words</span>
+          <div style="display:flex; align-items:center; gap:12px;">
+            <label class="check" style="text-transform:none; letter-spacing:0; font-weight:500;"><input type="checkbox" id="highlight-toggle" /> Highlight Changes</label>
+            <span id="out-count">0 words</span>
+          </div>
         </div>
         <textarea id="output-text" readonly placeholder="Your humanized article will appear here..."></textarea>
+        <div id="output-diff" class="diff-view hidden"></div>
         <div class="pane-footer">
           <span id="status-msg">Ready</span>
           <div style="display:flex; gap:8px;">
@@ -314,15 +398,51 @@
     });
 
     function getOpts() {
+      const rawTerms = document.getElementById('protected-terms').value || '';
+      const protectedTerms = rawTerms.split(',').map(s => s.trim()).filter(Boolean);
       return {
         register: document.getElementById('register').value,
         intensity: parseInt(intensityEl.value, 10),
         strip_watermarks: document.getElementById('strip-wm').checked,
         replace_cliches: document.getElementById('replace-cliches').checked,
         vary_rhythm: document.getElementById('vary-rhythm').checked,
-        word_count_parity: document.getElementById('word-parity').checked
+        word_count_parity: document.getElementById('word-parity').checked,
+        synonym_swapping: document.getElementById('opt-synonym').checked,
+        phrase_rewriting: document.getElementById('opt-phrase').checked,
+        determiner_swapping: document.getElementById('opt-determiner').checked,
+        voice_transformations: document.getElementById('opt-voice').checked,
+        sentence_fusion: document.getElementById('opt-fusion').checked,
+        transition_injection: document.getElementById('opt-transition').checked,
+        clause_reorder: document.getElementById('opt-reorder').checked,
+        appositive_insertion: document.getElementById('opt-appositive').checked,
+        discourse_rotation: document.getElementById('opt-discourse').checked,
+        contractions_swapping: document.getElementById('opt-contractions').checked,
+        ngram_breaking: document.getElementById('opt-ngram').checked,
+        randomize_alignment: document.getElementById('opt-randomize').checked,
+        protected_terms: protectedTerms
       };
     }
+
+    const diffEl = document.getElementById('output-diff');
+    const highlightToggle = document.getElementById('highlight-toggle');
+
+    function renderDiff() {
+      if (!highlightToggle.checked) {
+        diffEl.classList.add('hidden');
+        outputEl.classList.remove('hidden');
+        return;
+      }
+      const origWords = new Set((inputEl.value || '').toLowerCase().match(/\b[a-z]+\b/g) || []);
+      const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const html = esc(outputEl.value || '').replace(/\b([A-Za-z]+)\b/g, (m) => {
+        return origWords.has(m.toLowerCase()) ? m : `<span class="diff-added">${m}</span>`;
+      });
+      diffEl.innerHTML = html;
+      outputEl.classList.add('hidden');
+      diffEl.classList.remove('hidden');
+    }
+
+    highlightToggle.addEventListener('change', renderDiff);
 
     function updateStats(data) {
       document.getElementById('out-count').textContent = (data.words_out || 0) + ' words';
@@ -352,6 +472,7 @@
         if (!res.ok) throw new Error(data.detail || 'Request failed');
         outputEl.value = data.text;
         updateStats(data);
+        renderDiff();
         statusMsg.textContent = 'Complete';
       } catch (err) {
         statusMsg.textContent = 'Error: ' + err.message;

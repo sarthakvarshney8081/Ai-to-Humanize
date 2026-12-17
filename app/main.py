@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from dataclasses import asdict
 from pathlib import Path
-from typing import Literal
+from typing import List, Literal, Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import JSONResponse, Response
@@ -27,11 +27,24 @@ app = FastAPI(
 class HumanizeRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=250_000)
     register: Literal["academic", "editorial", "business", "casual"] = "academic"
-    intensity: int = Field(75, ge=0, le=100)
+    intensity: int = Field(85, ge=0, le=100)
     strip_watermarks: bool = True
     replace_cliches: bool = True
     vary_rhythm: bool = True
     word_count_parity: bool = False
+    synonym_swapping: bool = True
+    phrase_rewriting: bool = True
+    determiner_swapping: bool = True
+    voice_transformations: bool = True
+    sentence_fusion: bool = True
+    transition_injection: bool = True
+    clause_reorder: bool = True
+    appositive_insertion: bool = True
+    discourse_rotation: bool = True
+    contractions_swapping: bool = True
+    ngram_breaking: bool = True
+    randomize_alignment: bool = False
+    protected_terms: Optional[List[str]] = None
 
 
 @app.get("/api/health")
@@ -51,6 +64,19 @@ def api_humanize(req: HumanizeRequest) -> dict:
         replace_cliches=req.replace_cliches,
         vary_rhythm=req.vary_rhythm,
         word_count_parity=req.word_count_parity,
+        synonym_swapping=req.synonym_swapping,
+        phrase_rewriting=req.phrase_rewriting,
+        determiner_swapping=req.determiner_swapping,
+        voice_transformations=req.voice_transformations,
+        sentence_fusion=req.sentence_fusion,
+        transition_injection=req.transition_injection,
+        clause_reorder=req.clause_reorder,
+        appositive_insertion=req.appositive_insertion,
+        discourse_rotation=req.discourse_rotation,
+        contractions_swapping=req.contractions_swapping,
+        ngram_breaking=req.ngram_breaking,
+        randomize_alignment=req.randomize_alignment,
+        protected_terms=req.protected_terms,
     )
     return asdict(result)
 
